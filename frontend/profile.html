@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>个人中心 - 微信公众号文章抓取工具</title>
+    <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container { max-width: 800px; margin: 0 auto; }
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            color: white;
+            margin-bottom: 30px;
+        }
+        .header h1 { font-size: 2rem; text-shadow: 2px 2px 4px rgba(0,0,0,0.2); }
+        .card {
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            padding: 30px;
+            margin-bottom: 20px;
+        }
+        .card-title {
+            font-size: 1.3rem;
+            font-weight: 600;
+            color: #1f2937;
+            margin-bottom: 20px;
+            padding-bottom: 15px;
+            border-bottom: 2px solid #f3f4f6;
+        }
+        .info-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 15px 0;
+            border-bottom: 1px solid #f3f4f6;
+        }
+        .info-item:last-child { border-bottom: none; }
+        .info-label {
+            color: #6b7280;
+            font-weight: 500;
+        }
+        .info-value {
+            color: #1f2937;
+            font-weight: 600;
+        }
+        .usage-card {
+            text-align: center;
+            padding: 20px;
+        }
+        .usage-number {
+            font-size: 4rem;
+            font-weight: bold;
+            color: #667eea;
+            line-height: 1;
+        }
+        .usage-label {
+            color: #6b7280;
+            margin-top: 10px;
+            font-size: 1.1rem;
+        }
+        .usage-detail {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 20px;
+            margin-top: 30px;
+        }
+        .usage-detail-item {
+            padding: 20px;
+            background: #f9fafb;
+            border-radius: 12px;
+        }
+        .usage-detail-number {
+            font-size: 2rem;
+            font-weight: bold;
+            color: #1f2937;
+        }
+        .usage-detail-label {
+            color: #6b7280;
+            font-size: 0.9rem;
+            margin-top: 5px;
+        }
+        .role-badge {
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            font-weight: 500;
+        }
+        .role-admin {
+            background: #eff6ff;
+            color: #2563eb;
+        }
+        .role-user {
+            background: #f9fafb;
+            color: #6b7280;
+        }
+        .footer {
+            text-align: center;
+            color: rgba(255,255,255,0.8);
+            margin-top: 30px;
+            font-size: 0.9rem;
+        }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <div class="container">
+            <div class="header">
+                <h1>👤 个人中心</h1>
+                <el-button @click="goBack">返回首页</el-button>
+            </div>
+
+            <div class="card">
+                <div class="card-title">📊 今日使用情况</div>
+                <div class="usage-card" v-if="usage">
+                    <div class="usage-number">{{ usage.remaining }}</div>
+                    <div class="usage-label">剩余可用篇数</div>
+                    <div class="usage-detail">
+                        <div class="usage-detail-item">
+                            <div class="usage-detail-number" style="color: #10b981;">{{ usage.used }}</div>
+                            <div class="usage-detail-label">已使用（篇）</div>
+                        </div>
+                        <div class="usage-detail-item">
+                            <div class="usage-detail-number" style="color: #667eea;">{{ usage.limit }}</div>
+                            <div class="usage-detail-label">每日限额（篇）</div>
+                        </div>
+                        <div class="usage-detail-item">
+                            <div class="usage-detail-number" style="color: #f59e0b;">{{ usage.remaining }}</div>
+                            <div class="usage-detail-label">剩余额度（篇）</div>
+                        </div>
+                    </div>
+                </div>
+                <el-skeleton v-else :rows="3" animated />
+            </div>
+
+            <div class="card">
+                <div class="card-title">📋 个人信息</div>
+                <div v-if="currentUser">
+                    <div class="info-item">
+                        <span class="info-label">姓名</span>
+                        <span class="info-value">{{ currentUser.name }}</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="info-label">手机号</span>
+                        <span class="info-value">{{ currentUser.phone }}</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="info-label">角色</span>
+                        <span :class="['role-badge', currentUser.role === 'admin' ? 'role-admin' : 'role-user']">
+                            {{ currentUser.role === 'admin' ? '管理员' : '普通用户' }}
+                        </span>
+                    </div>
+                    <div class="info-item">
+                        <span class="info-label">账号状态</span>
+                        <span class="info-value" style="color: #10b981;">正常</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="info-label">账户有效期</span>
+                        <span class="info-value" v-if="currentUser.expire_date">
+                            {{ currentUser.expire_date }}
+                            <span :style="{ color: remainingDays <= 7 ? '#ef4444' : '#10b981', marginLeft: '10px', fontSize: '0.9rem' }">
+                                (剩余 {{ remainingDays }} 天)
+                            </span>
+                        </span>
+                        <span class="info-value" v-else style="color: #10b981;">永久有效</span>
+                    </div>
+                </div>
+                <el-skeleton v-else :rows="4" animated />
+            </div>
+
+            <div class="card">
+                <div class="card-title">🔐 修改密码</div>
+                <el-form :model="passwordForm" label-width="100px" style="max-width: 400px;">
+                    <el-form-item label="原密码">
+                        <el-input v-model="passwordForm.old_password" type="password" show-password placeholder="请输入原密码" />
+                    </el-form-item>
+                    <el-form-item label="新密码">
+                        <el-input v-model="passwordForm.new_password" type="password" show-password placeholder="请输入新密码" />
+                    </el-form-item>
+                    <el-form-item label="确认密码">
+                        <el-input v-model="passwordForm.confirm_password" type="password" show-password placeholder="请再次输入新密码" />
+                    </el-form-item>
+                    <el-form-item>
+                        <el-button type="primary" @click="handleChangePassword" :loading="loading">
+                            确认修改
+                        </el-button>
+                    </el-form-item>
+                </el-form>
+            </div>
+
+            <div class="footer">
+                <p>⚠️ 本工具仅供个人学习和资料整理使用</p>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://unpkg.com/element-plus"></script>
+    <script>
+        const { createApp, ref, reactive, computed, onMounted } = Vue;
+        const app = createApp({
+            setup() {
+                const currentUser = ref(null);
+                const usage = ref(null);
+                const loading = ref(false);
+                const passwordForm = reactive({
+                    old_password: '',
+                    new_password: '',
+                    confirm_password: ''
+                });
+
+                const remainingDays = computed(() => {
+                    if (!currentUser.value || !currentUser.value.expire_date) {
+                        return null;
+                    }
+                    const expireDate = new Date(currentUser.value.expire_date);
+                    const today = new Date();
+                    const diffTime = expireDate - today;
+                    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+                    return diffDays > 0 ? diffDays : 0;
+                });
+
+                const baseUrl = window.location.origin;
+
+                const getAuthHeaders = () => ({
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${localStorage.getItem('token')}`
+                });
+
+                const loadUserInfo = async () => {
+                    try {
+                        const response = await fetch('/api/auth/me', {
+                            headers: getAuthHeaders()
+                        });
+                        const result = await response.json();
+                        if (result.success) {
+                            currentUser.value = result.data;
+                        }
+                    } catch (e) {
+                        console.error(e);
+                        ElementPlus.ElMessage.error('加载用户信息失败');
+                    }
+                };
+
+                const loadUsage = async () => {
+                    try {
+                        const response = await fetch('/api/auth/usage', {
+                            headers: getAuthHeaders()
+                        });
+                        const result = await response.json();
+                        if (result.success) {
+                            usage.value = result.data;
+                        }
+                    } catch (e) {
+                        console.error(e);
+                        ElementPlus.ElMessage.error('加载使用情况失败');
+                    }
+                };
+
+                const handleChangePassword = async () => {
+                    if (!passwordForm.old_password) {
+                        ElementPlus.ElMessage.error('请输入原密码');
+                        return;
+                    }
+                    if (!passwordForm.new_password) {
+                        ElementPlus.ElMessage.error('请输入新密码');
+                        return;
+                    }
+                    if (passwordForm.new_password !== passwordForm.confirm_password) {
+                        ElementPlus.ElMessage.error('两次输入的密码不一致');
+                        return;
+                    }
+                    if (passwordForm.new_password.length < 6) {
+                        ElementPlus.ElMessage.error('新密码长度不能少于6位');
+                        return;
+                    }
+
+                    loading.value = true;
+                    try {
+                        const response = await fetch('/api/auth/password', {
+                            method: 'POST',
+                            headers: getAuthHeaders(),
+                            body: JSON.stringify({
+                                old_password: passwordForm.old_password,
+                                new_password: passwordForm.new_password
+                            })
+                        });
+                        const result = await response.json();
+                        
+                        if (result.success) {
+                            ElementPlus.ElMessage.success('密码修改成功，请重新登录');
+                            setTimeout(() => {
+                                localStorage.removeItem('token');
+                                localStorage.removeItem('user');
+                                window.location.href = '/login';
+                            }, 1500);
+                        } else {
+                            ElementPlus.ElMessage.error(result.detail || '密码修改失败');
+                        }
+                    } catch (e) {
+                        console.error(e);
+                        ElementPlus.ElMessage.error('密码修改失败');
+                    } finally {
+                        loading.value = false;
+                    }
+                };
+
+                const goBack = () => {
+                    window.location.href = '/';
+                };
+
+                onMounted(() => {
+                    const token = localStorage.getItem('token');
+                    const userStr = localStorage.getItem('user');
+                    
+                    if (!token || !userStr) {
+                        ElementPlus.ElMessage.error('请先登录');
+                        window.location.href = '/login';
+                        return;
+                    }
+                    
+                    loadUserInfo();
+                    loadUsage();
+                });
+
+                return {
+                    currentUser,
+                    usage,
+                    loading,
+                    remainingDays,
+                    passwordForm,
+                    handleChangePassword,
+                    goBack
+                };
+            }
+        });
+        app.use(ElementPlus);
+        app.mount('#app');
+    </script>
+</body>
+</html>

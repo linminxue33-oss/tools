@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>用户管理 - 微信公众号文章抓取工具</title>
+    <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: #f5f7fa;
+            min-height: 100vh;
+        }
+        .header {
+            background: white;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            padding: 20px 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .header h1 {
+            font-size: 1.5rem;
+            color: #1f2937;
+        }
+        .header-right {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+        .user-info {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            color: #6b7280;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 30px auto;
+            padding: 0 20px;
+        }
+        .card {
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+            padding: 25px;
+        }
+        .toolbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+        .search-bar {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+        .el-table {
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        .el-table::before {
+            display: none;
+        }
+        .action-buttons {
+            display: flex;
+            gap: 8px;
+        }
+        .status-tag {
+            border-radius: 12px;
+            padding: 2px 10px;
+            font-size: 0.85rem;
+        }
+        .status-active {
+            background: #ecfdf5;
+            color: #059669;
+        }
+        .status-disabled {
+            background: #fef2f2;
+            color: #dc2626;
+        }
+        .role-tag {
+            border-radius: 12px;
+            padding: 2px 10px;
+            font-size: 0.85rem;
+        }
+        .role-admin {
+            background: #eff6ff;
+            color: #2563eb;
+        }
+        .role-user {
+            background: #f9fafb;
+            color: #6b7280;
+        }
+        .pagination {
+            margin-top: 20px;
+            display: flex;
+            justify-content: flex-end;
+        }
+        .footer {
+            text-align: center;
+            margin-top: 30px;
+            color: #9ca3af;
+            font-size: 0.85rem;
+        }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <div class="header">
+            <h1>📝 用户管理</h1>
+            <div class="header-right">
+                <div class="user-info">
+                    <span>👤 {{ currentUser.name }}</span>
+                    <span>({{ currentUser.role === 'admin' ? '管理员' : '普通用户' }})</span>
+                </div>
+                <el-button @click="handleBack">返回首页</el-button>
+                <el-button type="danger" @click="handleLogout">退出登录</el-button>
+            </div>
+        </div>
+
+        <div class="container">
+            <div class="card">
+                <div class="toolbar">
+                    <div class="search-bar">
+                        <el-input
+                            v-model="searchKeyword"
+                            placeholder="搜索手机号或姓名"
+                            style="width: 250px;"
+                            clearable
+                        />
+                        <el-button @click="loadUsers">搜索</el-button>
+                    </div>
+                    <el-button type="primary" @click="handleAdd">➕ 新增用户</el-button>
+                </div>
+
+                <el-table :data="filteredUsers" v-loading="loading" stripe>
+                    <el-table-column prop="id" label="ID" width="80" />
+                    <el-table-column prop="phone" label="手机号" width="150" />
+                    <el-table-column prop="name" label="姓名" width="120" />
+                    <el-table-column prop="role" label="角色" width="120">
+                        <template #default="scope">
+                            <span :class="scope.row.role === 'admin' ? 'role-admin' : 'role-user'" class="role-tag">
+                                {{ scope.row.role === 'admin' ? '管理员' : '普通用户' }}
+                            </span>
+                        </template>
+                    </el-table-column>
+                    <el-table-column prop="status" label="状态" width="100">
+                        <template #default="scope">
+                            <span :class="scope.row.status === 'active' ? 'status-active' : 'status-disabled'" class="status-tag">
+                                {{ scope.row.status === 'active' ? '正常' : '已禁用' }}
+                            </span>
+                        </template>
+                    </el-table-column>
+                    <el-table-column prop="expire_date" label="有效期" width="120">
+                        <template #default="scope">
+                            {{ scope.row.expire_date || '永久有效' }}
+                        </template>
+                    </el-table-column>
+                    <el-table-column prop="created_at" label="创建时间" width="180">
+                        <template #default="scope">
+                            {{ formatDate(scope.row.created_at) }}
+                        </template>
+                    </el-table-column>
+                    <el-table-column label="操作" min-width="280" fixed="right">
+                        <template #default="scope">
+                            <div class="action-buttons">
+                                <el-button size="small" @click="handleEdit(scope.row)">编辑</el-button>
+                                <el-button 
+                                    size="small" 
+                                    :type="scope.row.status === 'active' ? 'warning' : 'success'"
+                                    @click="handleToggleStatus(scope.row)"
+                                >
+                                    {{ scope.row.status === 'active' ? '禁用' : '启用' }}
+                                </el-button>
+                                <el-button size="small" @click="handleResetPassword(scope.row)">重置密码</el-button>
+                                <el-button 
+                                    size="small" 
+                                    type="danger" 
+                                    @click="handleDelete(scope.row)"
+                                    :disabled="scope.row.id === currentUser.id"
+                                >
+                                    删除
+                                </el-button>
+                            </div>
+                        </template>
+                    </el-table-column>
+                </el-table>
+
+                <div class="pagination">
+                    <el-pagination
+                        v-model:current-page="currentPage"
+                        v-model:page-size="pageSize"
+                        :page-sizes="[10, 20, 50, 100]"
+                        :total="total"
+                        layout="total, sizes, prev, pager, next, jumper"
+                        @size-change="loadUsers"
+                        @current-change="loadUsers"
+                    />
+                </div>
+            </div>
+        </div>
+
+        <div class="footer">
+            <p>⚠️ 用户管理 - 仅管理员可见</p>
+        </div>
+
+        <!-- 新增/编辑用户对话框 -->
+        <el-dialog
+            v-model="dialogVisible"
+            :title="dialogMode === 'add' ? '新增用户' : '编辑用户'"
+            width="500px"
+        >
+            <el-form :model="userForm" label-width="100px">
+                <el-form-item label="手机号" v-if="dialogMode === 'add'">
+                    <el-input v-model="userForm.phone" placeholder="请输入手机号" />
+                </el-form-item>
+                <el-form-item label="姓名">
+                    <el-input v-model="userForm.name" placeholder="请输入姓名" />
+                </el-form-item>
+                <el-form-item label="密码" v-if="dialogMode === 'add'">
+                    <el-input v-model="userForm.password" type="password" placeholder="请输入密码" show-password />
+                </el-form-item>
+                <el-form-item label="角色">
+                    <el-select v-model="userForm.role" style="width: 100%;">
+                        <el-option label="普通用户" value="user" />
+                        <el-option label="管理员" value="admin" />
+                    </el-select>
+                </el-form-item>
+                <el-form-item label="有效期">
+                    <el-date-picker
+                        v-model="userForm.expire_date"
+                        type="date"
+                        placeholder="选择日期（留空表示永久有效）"
+                        format="YYYY-MM-DD"
+                        value-format="YYYY-MM-DD"
+                        style="width: 100%;"
+                    />
+                </el-form-item>
+            </el-form>
+            <template #footer>
+                <el-button @click="dialogVisible = false">取消</el-button>
+                <el-button type="primary" @click="handleSubmit">确定</el-button>
+            </template>
+        </el-dialog>
+
+        <!-- 重置密码对话框 -->
+        <el-dialog
+            v-model="resetPasswordDialogVisible"
+            title="重置密码"
+            width="400px"
+        >
+            <el-form :model="resetPasswordForm" label-width="80px">
+                <el-form-item label="新密码">
+                    <el-input v-model="resetPasswordForm.new_password" type="password" placeholder="请输入新密码" show-password />
+                </el-form-item>
+            </el-form>
+            <template #footer>
+                <el-button @click="resetPasswordDialogVisible = false">取消</el-button>
+                <el-button type="primary" @click="handleSubmitResetPassword">确定</el-button>
+            </template>
+        </el-dialog>
+    </div>
+
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://unpkg.com/element-plus"></script>
+    <script>
+        const { createApp, ref, reactive, computed, onMounted } = Vue;
+        const app = createApp({
+            setup() {
+                const token = localStorage.getItem('user') ? JSON.parse(localStorage.getItem('user')) : null;
+                const currentUser = ref(token || { id: 0, name: '未登录', role: 'user' });
+                
+                const users = ref([]);
+                const loading = ref(false);
+                const searchKeyword = ref('');
+                const currentPage = ref(1);
+                const pageSize = ref(10);
+                const total = ref(0);
+
+                const dialogVisible = ref(false);
+                const dialogMode = ref('add');
+                const userForm = reactive({
+                    phone: '',
+                    name: '',
+                    password: '',
+                    role: 'user',
+                    expire_date: null
+                });
+
+                const resetPasswordDialogVisible = ref(false);
+                const resetPasswordForm = reactive({
+                    user_id: null,
+                    new_password: ''
+                });
+
+                const filteredUsers = computed(() => {
+                    if (!searchKeyword.value) return users.value;
+                    const keyword = searchKeyword.value.toLowerCase();
+                    return users.value.filter(user => 
+                        user.phone.includes(keyword) || 
+                        user.name.toLowerCase().includes(keyword)
+                    );
+                });
+
+                const getAuthHeaders = () => ({
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${localStorage.getItem('token')}`
+                });
+
+                const loadUsers = async () => {
+                    if (currentUser.value.role !== 'admin') {
+                        ElementPlus.ElMessage.error('需要管理员权限');
+                        window.location.href = '/';
+                        return;
+                    }
+
+                    loading.value = true;
+                    try {
+                        const response = await fetch('/api/admin/users', {
+                            headers: getAuthHeaders()
+                        });
+                        const result = await response.json();
+                        
+                        if (result.success) {
+                            users.value = result.data;
+                            total.value = result.data.length;
+                        } else {
+                            ElementPlus.ElMessage.error(result.detail || '加载用户列表失败');
+                        }
+                    } catch (e) {
+                        console.error(e);
+                        ElementPlus.ElMessage.error('加载用户列表失败');
+                    } finally {
+                        loading.value = false;
+                    }
+                };
+
+                const handleAdd = () => {
+                    dialogMode.value = 'add';
+                    Object.assign(userForm, {
+                        phone: '',
+                        name: '',
+                        password: '',
+                        role: 'user',
+                        expire_date: null
+                    });
+                    dialogVisible.value = true;
+                };
+
+                const handleEdit = (row) => {
+                    dialogMode.value = 'edit';
+                    Object.assign(userForm, {
+                        name: row.name,
+                        role: row.role,
+                        expire_date: row.expire_date
+                    });
+                    userForm.id = row.id;
+                    dialogVisible.value = true;
+                };
+
+                const handleSubmit = async () => {
+                    if (dialogMode.value === 'add') {
+                        if (!userForm.phone || !userForm.password || !userForm.name) {
+                            ElementPlus.ElMessage.error('请填写所有必填项');
+                            return;
+                        }
+
+                        try {
+                            const response = await fetch('/api/admin/users', {
+                                method: 'POST',
+                                headers: getAuthHeaders(),
+                                body: JSON.stringify(userForm)
+                            });
+                            const result = await response.json();
+                            
+                            if (result.success) {
+                                ElementPlus.ElMessage.success('用户创建成功');
+                                dialogVisible.value = false;
+                                loadUsers();
+                            } else {
+                                ElementPlus.ElMessage.error(result.detail || '创建失败');
+                            }
+                        } catch (e) {
+                            console.error(e);
+                            ElementPlus.ElMessage.error('创建失败');
+                        }
+                    } else {
+                        try {
+                            const response = await fetch(`/api/admin/users/${userForm.id}`, {
+                                method: 'PUT',
+                                headers: getAuthHeaders(),
+                                body: JSON.stringify({
+                                    name: userForm.name,
+                                    role: userForm.role,
+                                    expire_date: userForm.expire_date
+                                })
+                            });
+                            const result = await response.json();
+                            
+                            if (result.success) {
+                                ElementPlus.ElMessage.success('用户更新成功');
+                                dialogVisible.value = false;
+                                loadUsers();
+                            } else {
+                                ElementPlus.ElMessage.error(result.detail || '更新失败');
+                            }
+                        } catch (e) {
+                            console.error(e);
+                            ElementPlus.ElMessage.error('更新失败');
+                        }
+                    }
+                };
+
+                const handleToggleStatus = async (row) => {
+                    const newStatus = row.status === 'active' ? 'disabled' : 'active';
+                    const action = newStatus === 'active' ? '启用' : '禁用';
+                    
+                    try {
+                        const response = await fetch(`/api/admin/users/${row.id}`, {
+                            method: 'PUT',
+                            headers: getAuthHeaders(),
+                            body: JSON.stringify({ status: newStatus })
+                        });
+                        const result = await response.json();
+                        
+                        if (result.success) {
+                            ElementPlus.ElMessage.success(`${action}成功`);
+                            loadUsers();
+                        } else {
+                            ElementPlus.ElMessage.error(result.detail || `${action}失败`);
+                        }
+                    } catch (e) {
+                        console.error(e);
+                        ElementPlus.ElMessage.error(`${action}失败`);
+                    }
+                };
+
+                const handleResetPassword = (row) => {
+                    resetPasswordForm.user_id = row.id;
+                    resetPasswordForm.new_password = '';
+                    resetPasswordDialogVisible.value = true;
+                };
+
+                const handleSubmitResetPassword = async () => {
+                    if (!resetPasswordForm.new_password) {
+                        ElementPlus.ElMessage.error('请输入新密码');
+                        return;
+                    }
+
+                    try {
+                        const response = await fetch(`/api/admin/users/${resetPasswordForm.user_id}/password`, {
+                            method: 'PUT',
+                            headers: getAuthHeaders(),
+                            body: JSON.stringify({ new_password: resetPasswordForm.new_password })
+                        });
+                        const result = await response.json();
+                        
+                        if (result.success) {
+                            ElementPlus.ElMessage.success('密码重置成功');
+                            resetPasswordDialogVisible.value = false;
+                        } else {
+                            ElementPlus.ElMessage.error(result.detail || '重置失败');
+                        }
+                    } catch (e) {
+                        console.error(e);
+                        ElementPlus.ElMessage.error('重置失败');
+                    }
+                };
+
+                const handleDelete = async (row) => {
+                    if (row.id === currentUser.value.id) {
+                        ElementPlus.ElMessage.error('不能删除自己');
+                        return;
+                    }
+
+                    try {
+                        await ElMessageBox.confirm(
+                            `确定要删除用户 "${row.name}" 吗？`,
+                            '删除确认',
+                            {
+                                confirmButtonText: '确定',
+                                cancelButtonText: '取消',
+                                type: 'warning'
+                            }
+                        );
+
+                        const response = await fetch(`/api/admin/users/${row.id}`, {
+                            method: 'DELETE',
+                            headers: getAuthHeaders()
+                        });
+                        const result = await response.json();
+                        
+                        if (result.success) {
+                            ElementPlus.ElMessage.success('删除成功');
+                            loadUsers();
+                        } else {
+                            ElementPlus.ElMessage.error(result.detail || '删除失败');
+                        }
+                    } catch (e) {
+                        if (e !== 'cancel') {
+                            console.error(e);
+                            ElementPlus.ElMessage.error('删除失败');
+                        }
+                    }
+                };
+
+                const handleBack = () => {
+                    window.location.href = '/';
+                };
+
+                const handleLogout = async () => {
+                    try {
+                        await fetch('/api/auth/logout', {
+                            method: 'POST',
+                            headers: getAuthHeaders()
+                        });
+                    } catch (e) {}
+                    
+                    localStorage.removeItem('token');
+                    localStorage.removeItem('user');
+                    ElementPlus.ElMessage.success('已退出登录');
+                    window.location.href = '/login';
+                };
+
+                const formatDate = (dateStr) => {
+                    if (!dateStr) return '';
+                    const date = new Date(dateStr);
+                    return date.toLocaleString('zh-CN');
+                };
+
+                onMounted(() => {
+                    if (!localStorage.getItem('token')) {
+                        ElementPlus.ElMessage.error('请先登录');
+                        window.location.href = '/login';
+                        return;
+                    }
+                    loadUsers();
+                });
+
+                return {
+                    currentUser,
+                    users,
+                    loading,
+                    searchKeyword,
+                    currentPage,
+                    pageSize,
+                    total,
+                    filteredUsers,
+                    dialogVisible,
+                    dialogMode,
+                    userForm,
+                    resetPasswordDialogVisible,
+                    resetPasswordForm,
+                    loadUsers,
+                    handleAdd,
+                    handleEdit,
+                    handleSubmit,
+                    handleToggleStatus,
+                    handleResetPassword,
+                    handleSubmitResetPassword,
+                    handleDelete,
+                    handleBack,
+                    handleLogout,
+                    formatDate
+                };
+            }
+        });
+        app.use(ElementPlus);
+        app.mount('#app');
+    </script>
+</body>
+</html>

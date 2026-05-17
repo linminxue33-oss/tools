@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>微信公众号文章抓取工具 - 用户管理</title>
+    <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container { max-width: 1200px; margin: 0 auto; }
+        .header { 
+            display: flex; 
+            justify-content: space-between; 
+            align-items: center; 
+            color: white; 
+            margin-bottom: 30px; 
+        }
+        .header h1 { font-size: 2.5rem; margin-bottom: 10px; text-shadow: 2px 2px 4px rgba(0,0,0,0.2); }
+        .header p { opacity: 0.9; font-size: 1.1rem; }
+        .header-right { display: flex; align-items: center; gap: 15px; }
+        .user-info { display: flex; align-items: center; gap: 10px; }
+        .card { background: white; border-radius: 16px; box-shadow: 0 20px 60px rgba(0,0,0,0.3); padding: 30px; margin-bottom: 20px; }
+        .article-preview { max-height: 500px; overflow-y: auto; border: 1px solid #e5e7eb; border-radius: 8px; padding: 20px; margin-top: 20px; }
+        .article-preview img { max-width: 100%; height: auto; }
+        .article-title { font-size: 1.5rem; font-weight: bold; color: #1f2937; margin-bottom: 10px; }
+        .article-meta { color: #6b7280; font-size: 0.9rem; margin-bottom: 20px; padding-bottom: 15px; border-bottom: 1px solid #e5e7eb; }
+        .footer { text-align: center; color: rgba(255,255,255,0.8); margin-top: 30px; font-size: 0.9rem; }
+        .loading-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: flex; justify-content: center; align-items: center; z-index: 9999; }
+        .error { color: #ef4444; padding: 10px; background: #fef2f2; border-radius: 4px; margin-top: 10px; }
+        .success { color: #10b981; padding: 10px; background: #ecfdf5; border-radius: 4px; margin-top: 10px; }
+        .article-list { margin-top: 20px; }
+        .article-item { border: 1px solid #e5e7eb; border-radius: 8px; padding: 15px; margin-bottom: 10px; }
+        .article-item:hover { box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+        .article-item-title { font-weight: bold; font-size: 1.1rem; color: #1f2937; margin-bottom: 5px; cursor: pointer; }
+        .article-item-title:hover { color: #667eea; }
+        .article-item-meta { color: #6b7280; font-size: 0.85rem; }
+        .article-item-actions { margin-top: 10px; }
+        .stats { background: #f9fafb; padding: 15px; border-radius: 8px; margin-bottom: 20px; }
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 15px; margin-top: 10px; }
+        .stat-item { text-align: center; }
+        .stat-value { font-size: 2rem; font-weight: bold; color: #667eea; }
+        .stat-label { color: #6b7280; font-size: 0.9rem; }
+        .mode-tabs { margin-bottom: 20px; }
+        .tips { background: #eff6ff; border-left: 4px solid #3b82f6; padding: 15px; border-radius: 4px; margin-top: 10px; color: #1e40af; }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <div class="container">
+            <div class="header">
+                <div>
+                    <h1>📝 微信公众号文章批量抓取工具</h1>
+                    <p>支持批量解析多个文章链接，导出为 Word / TXT 文档</p>
+                </div>
+                <div class="header-right">
+                    <div class="user-info">
+                        <span>👤 {{ currentUser.name }}</span>
+                        <span style="opacity: 0.8;">({{ currentUser.role === 'admin' ? '管理员' : '普通用户' }})</span>
+                        <span v-if="usage" style="background: rgba(255,255,255,0.2); padding: 4px 12px; border-radius: 20px; margin-left: 10px;">
+                            今日剩余：<strong>{{ usage.remaining }}</strong> / 50 篇
+                        </span>
+                    </div>
+                    <el-button type="primary" @click="goToProfile">个人中心</el-button>
+                    <el-button v-if="currentUser.role === 'admin'" type="warning" @click="goToAdmin">用户管理</el-button>
+                    <el-button type="danger" @click="handleLogout">退出登录</el-button>
+                </div>
+            </div>
+
+            <div class="card">
+                <el-tabs v-model="activeMode" class="mode-tabs">
+                    <el-tab-pane label="批量导出" name="batch">
+                        <div>
+                            <el-input 
+                                v-model="urlsText" 
+                                type="textarea" 
+                                :rows="8"
+                                placeholder="请输入多个微信公众号文章链接，每行一个链接"
+                                clearable
+                            ></el-input>
+                            <div class="tips" style="background: #fef3c7; border-left-color: #f59e0b; color: #92400e;">
+                                ⚠️ <strong>合规提醒</strong>：<br>
+                                • 建议单次批量不超过20篇<br>
+                                • 系统自动限制：每天最多50篇（已用{{ usage?.used || 0 }}篇，剩余{{ usage?.remaining || 50 }}篇）<br>
+                                • 请勿用于商业用途，仅供个人学习研究
+                            </div>
+                            <div style="margin-top: 20px;">
+                                <el-button type="primary" :loading="exportingWord" @click="exportBatchWord" size="large">
+                                    📄 批量导出 Word
+                                </el-button>
+                                <el-button type="success" :loading="exportingTxt" @click="exportBatchTxt" size="large" style="margin-left: 15px;">
+                                    📝 批量导出 TXT
+                                </el-button>
+                            </div>
+                            <div v-if="error" class="error">{{ error }}</div>
+                        </div>
+                    </el-tab-pane>
+                    <el-tab-pane label="单篇导出" name="single">
+                        <div>
+                            <el-input 
+                                v-model="singleUrl" 
+                                type="textarea" 
+                                :rows="3"
+                                placeholder="请粘贴单个微信公众号文章链接"
+                                clearable
+                            ></el-input>
+                            <div style="margin-top: 20px;">
+                                <el-button type="primary" :loading="loading" @click="exportSingleWord(singleUrl)" size="large">
+                                    📄 导出 Word
+                                </el-button>
+                                <el-button type="success" :loading="loading" @click="exportSingleTxt(singleUrl)" size="large" style="margin-left: 15px;">
+                                    📝 导出 TXT
+                                </el-button>
+                            </div>
+                            <div v-if="error" class="error">{{ error }}</div>
+                        </div>
+                    </el-tab-pane>
+                </el-tabs>
+            </div>
+
+            <div v-if="false" class="card">
+                <h3 style="margin-bottom: 15px;">📊 解析结果</h3>
+                <div class="stats">
+                    <div class="stats-grid">
+                        <div class="stat-item">
+                            <div class="stat-value">{{ batchResults.total }}</div>
+                            <div class="stat-label">总链接数</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-value" style="color: #10b981;">{{ batchResults.success_count }}</div>
+                            <div class="stat-label">成功解析</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-value" style="color: #ef4444;">{{ batchResults.failed_count }}</div>
+                            <div class="stat-label">解析失败</div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div v-if="batchResults.failed_count > 0" style="margin-bottom: 20px;">
+                    <h4 style="color: #ef4444; margin-bottom: 10px;">❌ 失败列表</h4>
+                    <el-alert
+                        v-for="(item, index) in batchResults.failed"
+                        :key="'failed-' + index"
+                        :title="item.url"
+                        :description="item.error"
+                        type="error"
+                        :closable="false"
+                        style="margin-bottom: 10px;"
+                    />
+                </div>
+
+                <div style="margin-bottom: 20px;">
+                    <el-button type="success" :loading="exportingWord" @click="exportBatchWord">
+                        📄 批量导出 Word
+                    </el-button>
+                    <el-button type="info" :loading="exportingTxt" @click="exportBatchTxt">
+                        📝 批量导出 TXT
+                    </el-button>
+                    <el-button @click="clearResults">
+                        🗑️ 清空结果
+                    </el-button>
+                </div>
+
+                <div class="article-list">
+                    <div v-for="(article, index) in batchResults.articles" :key="index" class="article-item">
+                        <div class="article-item-title" @click="toggleArticleDetail(index)">
+                            📄 {{ article.title || '无标题' }}
+                            <el-icon><ArrowRight v-if="!expandedArticles.includes(index)" /><ArrowDown v-else /></el-icon>
+                        </div>
+                        <div class="article-item-meta">
+                            <span>🕐 {{ article.publish_time || '未知时间' }}</span>
+                            <span style="margin-left: 10px;">🔗 {{ article.url }}</span>
+                        </div>
+                        <div class="article-item-actions">
+                            <el-button size="small" type="primary" @click="exportSingleWord(article.url)">
+                                导出 Word
+                            </el-button>
+                            <el-button size="small" type="info" @click="exportSingleTxt(article.url)">
+                                导出 TXT
+                            </el-button>
+                        </div>
+                        
+                        <div v-if="expandedArticles.includes(index)" class="article-preview" style="margin-top: 15px;">
+                            <div v-html="article.html_content"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div v-if="singleArticle && activeMode === 'single'" class="card">
+                <div style="margin-bottom: 20px;">
+                    <el-button type="success" :loading="exportingWord" @click="exportSingleWord(singleUrl)">
+                        📄 导出 Word
+                    </el-button>
+                    <el-button type="info" :loading="exportingTxt" @click="exportSingleTxt(singleUrl)">
+                        📝 导出 TXT
+                    </el-button>
+                </div>
+
+                <div class="article-preview">
+                    <div class="article-title">{{ singleArticle.title }}</div>
+                    <div class="article-meta">
+                        <span>🕐 {{ singleArticle.publish_time }}</span>
+                    </div>
+                    <div v-html="singleArticle.html_content"></div>
+                </div>
+            </div>
+
+            <div class="footer">
+                <p>⚠️ 本工具仅供个人学习和资料整理使用</p>
+            </div>
+        </div>
+
+        <div v-if="loading || exportingWord || exportingTxt" class="loading-overlay">
+            <el-card style="width: 350px; text-align: center;">
+                <p>{{ loadingText }}</p>
+                <div v-if="progressTotal > 0" style="margin-top: 15px;">
+                    <div style="margin-bottom: 10px; font-weight: bold; font-size: 1.2rem;">
+                        {{ progressCurrent }} / {{ progressTotal }}
+                    </div>
+                    <el-progress 
+                        :percentage="Math.round((progressCurrent / progressTotal) * 100)" 
+                        :stroke-width="12"
+                        :show-text="false"
+                    />
+                </div>
+            </el-card>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://unpkg.com/element-plus"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script>
+        const { createApp, ref } = Vue;
+        const app = createApp({
+            setup() {
+                const currentUser = ref({ id: 0, name: '未登录', role: 'user' });
+                const usage = ref(null);
+                const activeMode = ref('batch');
+                const urlsText = ref('');
+                const singleUrl = ref('');
+                const batchResults = ref({ total: 0, success_count: 0, failed_count: 0, articles: [], failed: [] });
+                const singleArticle = ref(null);
+                const loading = ref(false);
+                const exportingWord = ref(false);
+                const exportingTxt = ref(false);
+                const loadingText = ref('正在处理...');
+                const progressCurrent = ref(0);
+                const progressTotal = ref(0);
+                const error = ref('');
+                const expandedArticles = ref([]);
+
+                const baseUrl = window.location.origin;
+
+                const getAuthHeaders = () => ({
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${localStorage.getItem('token')}`
+                });
+
+                const loadUsage = async () => {
+                    try {
+                        const response = await fetch('/api/auth/usage', {
+                            headers: getAuthHeaders()
+                        });
+                        const result = await response.json();
+                        if (result.success) {
+                            usage.value = result.data;
+                        }
+                    } catch (e) {
+                        console.error(e);
+                    }
+                };
+
+                const checkLogin = async () => {
+                    const token = localStorage.getItem('token');
+                    const userStr = localStorage.getItem('user');
+                    
+                    if (!token || !userStr) {
+                        ElementPlus.ElMessage.error('请先登录');
+                        window.location.href = '/login';
+                        return false;
+                    }
+                    
+                    try {
+                        const user = JSON.parse(userStr);
+                        currentUser.value = user;
+                        
+                        const response = await fetch('/api/auth/me', {
+                            headers: getAuthHeaders()
+                        });
+                        
+                        if (!response.ok) {
+                            throw new Error('Token验证失败');
+                        }
+                        
+                        await loadUsage();
+                        
+                        return true;
+                    } catch (e) {
+                        console.error(e);
+                        ElementPlus.ElMessage.error('登录已过期，请重新登录');
+                        localStorage.removeItem('token');
+                        localStorage.removeItem('user');
+                        window.location.href = '/login';
+                        return false;
+                    }
+                };
+
+                const parseBatchArticles = async () => {
+                    const urls = urlsText.value.split('\n').filter(url => url.trim());
+                    
+                    if (urls.length === 0) {
+                        error.value = '请输入至少一个文章链接';
+                        return;
+                    }
+                    
+                    if (urls.length > 20) {
+                        ElementPlus.ElMessage.warning('建议单次批量不超过20篇，为了合规请分批处理');
+                        return;
+                    }
+
+                    error.value = '';
+                    loading.value = true;
+                    progressCurrent.value = 0;
+                    progressTotal.value = urls.length;
+                    loadingText.value = `正在解析 ${urls.length} 篇文章..`;
+                    
+                    let results = [];
+                    let failed = [];
+                    
+                    try {
+                        for (let i = 0; i < urls.length; i++) {
+                            const url = urls[i];
+                            progressCurrent.value = i + 1;
+                            loadingText.value = `正在解析第 ${i + 1} 篇...`;
+                            
+                            try {
+                                const response = await fetch(`${baseUrl}/api/parse`, {
+                                    method: 'POST',
+                                    headers: getAuthHeaders(),
+                                    body: JSON.stringify({ url: url })
+                                });
+                                
+                                const result = await response.json();
+                                
+                                if (result.success) {
+                                    results.push(result.data);
+                                } else {
+                                    failed.push({ url: url, error: result.detail || '解析失败' });
+                                }
+                            } catch (e) {
+                                console.error(`解析第 ${i + 1} 篇失败:`, e);
+                                failed.push({ url: url, error: '请求失败' });
+                            }
+                        }
+                        
+                        batchResults.value = {
+                            total: urls.length,
+                            success_count: results.length,
+                            failed_count: failed.length,
+                            articles: results,
+                            failed: failed
+                        };
+                        
+                        ElementPlus.ElMessage.success(`解析完成！成功${results.length} 篇，失败 ${failed.length} 篇`);
+                        await loadUsage();
+                        
+                    } catch (e) {
+                        console.error(e);
+                        error.value = '请求失败，请确保服务已启动';
+                    } finally {
+                        loading.value = false;
+                        progressCurrent.value = 0;
+                        progressTotal.value = 0;
+                    }
+                };
+
+                const parseSingleArticle = async () => {
+                    if (!singleUrl.value.trim()) {
+                        error.value = '请输入文章链接';
+                        return;
+                    }
+                    
+                    error.value = '';
+                    loading.value = true;
+                    loadingText.value = '正在解析文章...';
+                    
+                    try {
+                        const response = await fetch(`${baseUrl}/api/parse`, {
+                            method: 'POST',
+                            headers: getAuthHeaders(),
+                            body: JSON.stringify({ url: singleUrl.value })
+                        });
+                        const result = await response.json();
+                        
+                        if (result.success) {
+                            singleArticle.value = result.data;
+                            ElementPlus.ElMessage.success('解析成功');
+                            await loadUsage();
+                        } else {
+                            error.value = result.detail || '解析失败';
+                        }
+                    } catch (e) {
+                        console.error(e);
+                        error.value = '请求失败，请确保服务已启动';
+                    } finally {
+                        loading.value = false;
+                    }
+                };
+
+                const exportBatchWord = async () => {
+                    const urls = urlsText.value.split('\n').filter(url => url.trim());
+                    
+                    if (urls.length === 0) {
+                        ElementPlus.ElMessage.error('请先输入文章链接');
+                        return;
+                    }
+                    
+                    if (urls.length > 20) {
+                        ElementPlus.ElMessage.warning('建议单次批量不超过20篇，为了合规请分批处理');
+                        return;
+                    }
+
+                    exportingWord.value = true;
+                    progressCurrent.value = 0;
+                    progressTotal.value = urls.length;
+                    loadingText.value = '正在批量生成 Word...';
+                    
+                    try {
+                        const zip = new JSZip();
+                        const successCount = { value: 0 };
+                        
+                        for (let i = 0; i < urls.length; i++) {
+                            const url = urls[i];
+                            progressCurrent.value = i + 1;
+                            loadingText.value = `正在生成第 ${i + 1} 篇 Word...`;
+                            
+                            try {
+                                const response = await fetch(`${baseUrl}/api/export/word`, {
+                                    method: 'POST',
+                                    headers: getAuthHeaders(),
+                                    body: JSON.stringify({ url: url })
+                                });
+                                
+                                if (response.ok) {
+                                    const blob = await response.blob();
+                                    const filename = `article_${i + 1}.docx`;
+                                    zip.file(filename, blob);
+                                    successCount.value++;
+                                }
+                            } catch (e) {
+                                console.error(`导出第 ${i + 1} 篇失败:`, e);
+                            }
+                        }
+                        
+                        if (successCount.value > 0) {
+                            loadingText.value = '正在生成压缩包...';
+                            const zipBlob = await zip.generateAsync({ type: 'blob' });
+                            const downloadUrl = window.URL.createObjectURL(zipBlob);
+                            const a = document.createElement('a');
+                            a.href = downloadUrl;
+                            a.download = `articles_batch_${Date.now()}.zip`;
+                            document.body.appendChild(a);
+                            a.click();
+                            document.body.removeChild(a);
+                            window.URL.revokeObjectURL(downloadUrl);
+                            
+                            ElementPlus.ElMessage.success(`Word 批量导出成功！共导出 ${successCount.value} 篇`);
+                            await loadUsage();
+                        } else {
+                            ElementPlus.ElMessage.error('没有可导出的文章');
+                        }
+                    } catch (e) {
+                        console.error(e);
+                        ElementPlus.ElMessage.error('导出失败');
+                    } finally {
+                        exportingWord.value = false;
+                        progressCurrent.value = 0;
+                        progressTotal.value = 0;
+                    }
+                };
+
+                const exportBatchTxt = async () => {
+                    const urls = urlsText.value.split('\n').filter(url => url.trim());
+                    
+                    if (urls.length === 0) {
+                        ElementPlus.ElMessage.error('请先输入文章链接');
+                        return;
+                    }
+                    
+                    if (urls.length > 20) {
+                        ElementPlus.ElMessage.warning('建议单次批量不超过20篇，为了合规请分批处理');
+                        return;
+                    }
+
+                    exportingTxt.value = true;
+                    progressCurrent.value = 0;
+                    progressTotal.value = urls.length;
+                    loadingText.value = '正在批量生成 TXT...';
+                    
+                    try {
+                        const zip = new JSZip();
+                        const successCount = { value: 0 };
+                        
+                        for (let i = 0; i < urls.length; i++) {
+                            const url = urls[i];
+                            progressCurrent.value = i + 1;
+                            loadingText.value = `正在生成第 ${i + 1} 篇 TXT...`;
+                            
+                            try {
+                                const response = await fetch(`${baseUrl}/api/export/txt`, {
+                                    method: 'POST',
+                                    headers: getAuthHeaders(),
+                                    body: JSON.stringify({ url: url })
+                                });
+                                
+                                if (response.ok) {
+                                    const blob = await response.blob();
+                                    const filename = `article_${i + 1}.txt`;
+                                    zip.file(filename, blob);
+                                    successCount.value++;
+                                }
+                            } catch (e) {
+                                console.error(`导出第 ${i + 1} 篇失败:`, e);
+                            }
+                        }
+                        
+                        if (successCount.value > 0) {
+                            loadingText.value = '正在生成压缩包...';
+                            const zipBlob = await zip.generateAsync({ type: 'blob' });
+                            const downloadUrl = window.URL.createObjectURL(zipBlob);
+                            const a = document.createElement('a');
+                            a.href = downloadUrl;
+                            a.download = `articles_batch_${Date.now()}.zip`;
+                            document.body.appendChild(a);
+                            a.click();
+                            document.body.removeChild(a);
+                            window.URL.revokeObjectURL(downloadUrl);
+                            
+                            ElementPlus.ElMessage.success(`TXT 批量导出成功！共导出 ${successCount.value} 篇`);
+                            await loadUsage();
+                        } else {
+                            ElementPlus.ElMessage.error('没有可导出的文章');
+                        }
+                    } catch (e) {
+                        console.error(e);
+                        ElementPlus.ElMessage.error('导出失败');
+                    } finally {
+                        exportingTxt.value = false;
+                        progressCurrent.value = 0;
+                        progressTotal.value = 0;
+                    }
+                };
+
+                const exportSingleWord = async (url) => {
+                    if (!url) {
+                        ElementPlus.ElMessage.error('请提供文章链接');
+                        return;
+                    }
+
+                    exportingWord.value = true;
+                    loadingText.value = '正在生成 Word...';
+                    
+                    try {
+                        const response = await fetch(`${baseUrl}/api/export/word`, {
+                            method: 'POST',
+                            headers: getAuthHeaders(),
+                            body: JSON.stringify({ url: url })
+                        });
+                        
+                        if (!response.ok) {
+                            throw new Error('导出失败');
+                        }
+                        
+                        const blob = await response.blob();
+                        const downloadUrl = window.URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = downloadUrl;
+                        a.download = 'article.docx';
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        window.URL.revokeObjectURL(downloadUrl);
+                        
+                        ElementPlus.ElMessage.success('Word 导出成功');
+                        await loadUsage();
+                    } catch (e) {
+                        console.error(e);
+                        error.value = '导出失败';
+                    } finally {
+                        exportingWord.value = false;
+                    }
+                };
+
+                const exportSingleTxt = async (url) => {
+                    if (!url) {
+                        ElementPlus.ElMessage.error('请提供文章链接');
+                        return;
+                    }
+
+                    exportingTxt.value = true;
+                    loadingText.value = '正在生成 TXT...';
+                    
+                    try {
+                        const response = await fetch(`${baseUrl}/api/export/txt`, {
+                            method: 'POST',
+                            headers: getAuthHeaders(),
+                            body: JSON.stringify({ url: url })
+                        });
+                        
+                        if (!response.ok) {
+                            throw new Error('导出失败');
+                        }
+                        
+                        const blob = await response.blob();
+                        const downloadUrl = window.URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = downloadUrl;
+                        a.download = 'article.txt';
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        window.URL.revokeObjectURL(downloadUrl);
+                        
+                        ElementPlus.ElMessage.success('TXT 导出成功');
+                        await loadUsage();
+                    } catch (e) {
+                        console.error(e);
+                        error.value = '导出失败';
+                    } finally {
+                        exportingTxt.value = false;
+                    }
+                };
+
+                const toggleArticleDetail = (index) => {
+                    const idx = expandedArticles.value.indexOf(index);
+                    if (idx > -1) {
+                        expandedArticles.value.splice(idx, 1);
+                    } else {
+                        expandedArticles.value.push(index);
+                    }
+                };
+
+                const clearResults = () => {
+                    batchResults.value = { total: 0, success_count: 0, failed_count: 0, articles: [], failed: [] };
+                    urlsText.value = '';
+                    expandedArticles.value = [];
+                    ElementPlus.ElMessage.success('已清空结果');
+                };
+
+                const goToAdmin = () => {
+                    window.location.href = '/admin';
+                };
+
+                const goToProfile = () => {
+                    window.location.href = '/profile';
+                };
+
+                const handleLogout = async () => {
+                    try {
+                        await fetch('/api/auth/logout', {
+                            method: 'POST',
+                            headers: getAuthHeaders()
+                        });
+                    } catch (e) {}
+                    
+                    localStorage.removeItem('token');
+                    localStorage.removeItem('user');
+                    ElementPlus.ElMessage.success('已退出登录');
+                    window.location.href = '/login';
+                };
+
+                checkLogin();
+
+                return {
+                    currentUser,
+                    usage,
+                    activeMode,
+                    urlsText,
+                    singleUrl,
+                    batchResults,
+                    singleArticle,
+                    loading,
+                    exportingWord,
+                    exportingTxt,
+                    loadingText,
+                    progressCurrent,
+                    progressTotal,
+                    error,
+                    expandedArticles,
+                    parseBatchArticles,
+                    parseSingleArticle,
+                    exportBatchWord,
+                    exportBatchTxt,
+                    exportSingleWord,
+                    exportSingleTxt,
+                    toggleArticleDetail,
+                    clearResults,
+                    goToAdmin,
+                    goToProfile,
+                    handleLogout
+                };
+            }
+        });
+        app.use(ElementPlus);
+        app.mount('#app');
+    </script>
+</body>
+</html>

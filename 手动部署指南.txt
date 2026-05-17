@@ -1,0 +1,200 @@
+================================================================================
+                    微信公众号文章抓取工具 - 手动部署指南
+================================================================================
+
+服务器信息:
+- IP地址: 150.158.138.150
+- 用户名: root
+- 密码: newland
+- 服务端口: 8080
+
+================================================================================
+方法一：使用 PuTTY 和 PSCP（推荐Windows用户）
+================================================================================
+
+1. 下载 PuTTY 和 PSCP:
+   访问: https://www.putty.org/
+   下载 putty.exe 和 pscp.exe 到 d:\AI\wechat-article-tool\ 目录
+
+2. 打开命令提示符 (CMD) 进入项目目录:
+   cd d:\AI\wechat-article-tool
+
+3. 使用PSCP上传文件到服务器:
+   pscp -pw newland wechat-article-tool.zip root@150.158.138.150:/opt/
+   pscp -pw newland remote_deploy.sh root@150.158.138.150:/opt/
+
+4. 使用PuTTY连接服务器:
+   运行 putty.exe
+   Host Name: 150.158.138.150
+   Port: 22
+   点击 Open
+   登录:
+     login as: root
+     root@150.158.138.150's password: newland
+
+5. 在PuTTY终端中执行部署:
+   cd /opt
+   mkdir -p wechat-article-tool
+   mv wechat-article-tool.zip wechat-article-tool/
+   mv remote_deploy.sh wechat-article-tool/
+   cd wechat-article-tool
+   chmod +x remote_deploy.sh
+   ./remote_deploy.sh
+
+================================================================================
+方法二：使用 Git Bash（如果已安装Git）
+================================================================================
+
+1. 打开 Git Bash
+
+2. 进入项目目录:
+   cd /d/AI/wechat-article-tool
+
+3. 创建项目目录并上传文件:
+   ssh root@150.158.138.150 "mkdir -p /opt/wechat-article-tool"
+   # 输入密码: newland
+
+   scp wechat-article-tool.zip root@150.158.138.150:/opt/wechat-article-tool/
+   scp remote_deploy.sh root@150.158.138.150:/opt/wechat-article-tool/
+
+4. 连接服务器并执行部署:
+   ssh root@150.158.138.150
+   # 输入密码: newland
+
+   cd /opt/wechat-article-tool
+   chmod +x remote_deploy.sh
+   ./remote_deploy.sh
+
+================================================================================
+方法三：使用 Windows Subsystem for Linux (WSL)
+================================================================================
+
+1. 如果已安装WSL，打开WSL终端
+
+2. 进入项目目录:
+   cd /mnt/d/AI/wechat-article-tool
+
+3. 执行部署（同方法二）
+
+================================================================================
+方法四：完全手动部署步骤（如果以上方法都不可用）
+================================================================================
+
+步骤1: 连接服务器
+------------------
+使用任意SSH客户端工具连接到:
+- 主机: 150.158.138.150
+- 端口: 22
+- 用户名: root
+- 密码: newland
+
+步骤2: 在服务器上创建目录
+--------------------------
+mkdir -p /opt/wechat-article-tool
+cd /opt/wechat-article-tool
+
+步骤3: 上传文件
+----------------
+使用任意文件传输工具（FileZilla、WinSCP等）连接服务器:
+- 协议: SFTP
+- 主机: 150.158.138.150
+- 端口: 22
+- 用户名: root
+- 密码: newland
+
+上传以下文件到 /opt/wechat-article-tool/:
+- wechat-article-tool.zip
+- remote_deploy.sh
+
+步骤4: 执行部署脚本
+--------------------
+回到SSH终端，执行:
+cd /opt/wechat-article-tool
+chmod +x remote_deploy.sh
+./remote_deploy.sh
+
+================================================================================
+部署完成后的验证
+================================================================================
+
+1. 检查服务状态:
+   systemctl status wechat-tool
+
+2. 查看服务日志:
+   journalctl -u wechat-tool -f
+
+3. 在浏览器中访问:
+   http://150.158.138.150:8080
+
+4. 如果无法访问，检查防火墙:
+   ufw status
+   ufw allow 8080/tcp
+
+================================================================================
+常用管理命令
+================================================================================
+
+# 启动服务
+systemctl start wechat-tool
+
+# 停止服务
+systemctl stop wechat-tool
+
+# 重启服务
+systemctl restart wechat-tool
+
+# 设置开机自启动
+systemctl enable wechat-tool
+
+# 取消开机自启动
+systemctl disable wechat-tool
+
+# 查看实时日志
+journalctl -u wechat-tool -f
+
+# 查看最近50行日志
+journalctl -u wechat-tool -n 50 --no-pager
+
+================================================================================
+故障排查
+================================================================================
+
+问题1: 服务启动失败
+解决方案:
+- 查看日志: journalctl -u wechat-tool -n 100 --no-pager
+- 手动测试: cd /opt/wechat-article-tool/backend && source venv/bin/activate && python main.py
+
+问题2: 无法访问网页
+解决方案:
+- 检查服务状态: systemctl status wechat-tool
+- 检查端口监听: netstat -tlnp | grep 8080
+- 检查防火墙: ufw status
+- 开放端口: ufw allow 8080/tcp
+
+问题3: 依赖安装失败
+解决方案:
+- 检查网络连接
+- 更新pip: pip install --upgrade pip
+- 手动安装依赖: pip install fastapi uvicorn requests beautifulsoup4 python-docx pyjwt
+
+================================================================================
+更新代码步骤
+================================================================================
+
+1. 本地修改代码后，重新打包:
+   在PowerShell中:
+   cd d:\AI\wechat-article-tool
+   Compress-Archive -Path "backend", "frontend" -DestinationPath "wechat-article-tool.zip" -Force
+
+2. 上传新的压缩包到服务器:
+   使用PSCP或其他工具上传
+
+3. 在服务器上更新:
+   cd /opt/wechat-article-tool
+   unzip -o wechat-article-tool.zip
+   rm wechat-article-tool.zip
+   systemctl restart wechat-tool
+
+================================================================================
+祝您部署顺利！
+================================================================================
